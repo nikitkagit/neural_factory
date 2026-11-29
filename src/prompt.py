@@ -102,7 +102,7 @@ CODE_SEARCH_REPLACE_FORMAT = Prompt(
     [REPLACE]
     <new code snippet>
     `
-    The output format MUST be followed strictly. You are FORBIDDEN from writing anything else.
+    The output format MUST be followed strictly. You are FORBIDDEN from writing closing tags. You are FORBIDDEN from writing anything else.
     """,
     priority=7101
 )
