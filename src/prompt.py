@@ -114,11 +114,10 @@ SPEC_FORMAT = Prompt(
     The answer MUST have a strict structure with these sections:
     ## Цель [The overall goal of the changes. Contains a reformulated and more rigorously described main request.]
     ## Необходимые файлы [which contain the information necessary for implementation. here you only need to provide a list of files in the format without - symbol before it: path/to/file.code.]
-    ## Изменяемые файлы [which will need to be edited. Similar format.]
     ## Изменения
     ### <file path>:
         <list of changes>
-    ## Тесты [semantics that one needs to know in order to subsequently write tests]
+    ## Тесты [What to pay attention to when writing tests. Include only the most important information here; unnecessary details are not needed. The information provided here must relate to the changes described in this specification.]
     Use bullet points, not paragraphs. No general reasoning.
     Always include exact method/class names.
     """,
