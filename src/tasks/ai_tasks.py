@@ -5,8 +5,9 @@ from typing import Any, Dict, List, Optional
 from src.fab.task import Task, TaskId
 from src.prompt import (
     Prompt, make_request_prompt, make_code_prompt, make_specification_prompt,
-    make_previous_specification_prompt,
-    SPEC_FORMAT, GEN_SPEC, REGEN_SPEC, NO_CODE, GEN_SPEC_FOR_TESTS, CODE_SEARCH_REPLACE_ONLY
+    make_previous_specification_prompt, make_previous_raw_changes_list_prompt,
+    SPEC_FORMAT, GEN_SPEC, REGEN_SPEC, NO_CODE, GEN_SPEC_FOR_TESTS,
+    CODE_SEARCH_REPLACE_FORMAT, GEN_CODE_SEARCH_REPLACE, REGEN_CODE_SEARCH_REPLACE
 )
 from src.fab.policy import (
     ActivationPolicy, OncePolicy, 
@@ -209,6 +210,7 @@ class SpecToChangesListTask(Task):
     def run(self, inputs: Dict[str, Any]) -> List[Dict[str, Any]]:
         specification = inputs.get("specification")
         code = inputs.get("code")
+        previous_raw_changes_list = inputs.get("previous_raw_changes_list")
 
         if specification is None or not isinstance(specification, str):
             raise ValueError("Input must contain 'specification' (str).")
@@ -216,9 +218,16 @@ class SpecToChangesListTask(Task):
             raise ValueError("Input must contain 'code' (str).")
 
         # Build the combined prompt
-        combined_prompt = CODE_SEARCH_REPLACE_ONLY + make_code_prompt(code) + make_specification_prompt(specification)
+        if previous_raw_changes_list is not None and isinstance(previous_raw_changes_list, str):
+            combined_prompt = CODE_SEARCH_REPLACE_FORMAT + REGEN_CODE_SEARCH_REPLACE + make_code_prompt(code) + make_specification_prompt(specification) + make_previous_raw_changes_list_prompt(previous_raw_changes_list)
+        else:
+            combined_prompt = CODE_SEARCH_REPLACE_FORMAT + GEN_CODE_SEARCH_REPLACE + make_code_prompt(code) + make_specification_prompt(specification)
 
         payload = {"messages": [{"role": "user", "content": str(combined_prompt)}]}
         raw_changes_list = self._ai_client.call(payload)
 
-        return [{"raw_changes_list": raw_changes_list, "specification": specification, "code": code}]
+        result = {"raw_changes_list": raw_changes_list, "specification": specification, "code": code}
+        if previous_raw_changes_list is not None and isinstance(previous_raw_changes_list, str):
+            result["previous_raw_changes_list"] = previous_raw_changes_list
+
+        return [result]

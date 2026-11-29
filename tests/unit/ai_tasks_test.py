@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch, call
 
 from src.tasks.ai_tasks import CallAITask, SpecWriterTask, SpecTestWriterTask, SpecToChangesListTask
 from src.fab.policy import OncePolicy
-from src.prompt import Prompt, CODE_SEARCH_REPLACE_ONLY
+from src.prompt import Prompt, GEN_CODE_SEARCH_REPLACE, REGEN_CODE_SEARCH_REPLACE
 from src.utils import AiClient
 
 
@@ -240,7 +240,7 @@ class TestSpecToChangesListTask:
         mock_ai_client.call.assert_called_once()
         payload = mock_ai_client.call.call_args[0][0]
         content = payload["messages"][0]["content"]
-        assert str(CODE_SEARCH_REPLACE_ONLY) in content
+        assert str(GEN_CODE_SEARCH_REPLACE) in content
         assert "some code" in content
         assert "some spec" in content
 
@@ -309,6 +309,49 @@ class TestSpecToChangesListTask:
 
         assert len(result) == 1
         assert set(result[0].keys()) == {"raw_changes_list", "specification", "code"}
+
+    def test_run_with_previous_raw_changes_list(self, mock_ai_client):
+        """Checks that run accepts previous_raw_changes_list in inputs without errors."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw response"
+        result = task.run({
+            "specification": "spec",
+            "code": "code",
+            "previous_raw_changes_list": "previous changes"
+        })
+        assert len(result) == 1
+
+    def test_run_previous_raw_changes_list_in_result(self, mock_ai_client):
+        """Checks that previous_raw_changes_list is present in result with same value."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw response"
+        result = task.run({
+            "specification": "spec",
+            "code": "code",
+            "previous_raw_changes_list": "previous changes"
+        })
+        assert result[0]["previous_raw_changes_list"] == "previous changes"
+
+    def test_run_previous_raw_changes_list_prompt_content(self, mock_ai_client):
+        """Checks that with previous_raw_changes_list, prompt includes REGEN_CODE_SEARCH_REPLACE and make_previous_raw_changes_list_prompt."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw response"
+        task.run({
+            "specification": "spec",
+            "code": "code",
+            "previous_raw_changes_list": "previous changes"
+        })
+        payload = mock_ai_client.call.call_args[0][0]
+        content = payload["messages"][0]["content"]
+        assert str(REGEN_CODE_SEARCH_REPLACE) in content
+        assert "previous changes" in content
+
+    def test_make_previous_raw_changes_list_prompt(self, mock_ai_client):
+        """Checks that make_previous_raw_changes_list_prompt returns a Prompt with correct text and default priority."""
+        from src.prompt import make_previous_raw_changes_list_prompt
+        prompt = make_previous_raw_changes_list_prompt("previous changes")
+        assert isinstance(prompt, Prompt)
+        assert "previous changes" in str(prompt)
 
 # ---------------------------------------------------------------------------
 # TestSpecTestWriterTask

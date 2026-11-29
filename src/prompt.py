@@ -92,9 +92,8 @@ CODE_COMMENTS_ENGLISH = Prompt(
     "Comment code in English.",
     priority=2000
 )
-CODE_SEARCH_REPLACE_ONLY = Prompt(
+CODE_SEARCH_REPLACE_FORMAT = Prompt(
     """
-    You must implement the code changes in accordance with the specification.
     In your response, provide a list of blocks, each following this format:
     `
     [</path/to/code/file>]
@@ -104,6 +103,19 @@ CODE_SEARCH_REPLACE_ONLY = Prompt(
     <new code snippet>
     `
     The output format MUST be followed strictly. You are FORBIDDEN from writing anything else.
+    """,
+    priority=7101
+)
+GEN_CODE_SEARCH_REPLACE = Prompt(
+    """
+    You must implement the code changes in accordance with the specification.
+    """,
+    priority=7100
+)
+REGEN_CODE_SEARCH_REPLACE = Prompt(
+    """
+    You MUST rewrite draft of the search/replace format text, incorporating the adjustments from the main request.
+    You MUST to provide the full updated text by the search/replace format.
     """,
     priority=7100
 )
@@ -169,3 +181,6 @@ def make_specification_prompt(spec: str, priority: int = 7010) -> Prompt:
 
 def make_previous_specification_prompt(spec: str, priority: int = 2020) -> Prompt:
     return Prompt(f"Draft of input text: {spec}", priority=priority)
+
+def make_previous_raw_changes_list_prompt(previous_raw_changes_list: str, priority: int = 2020) -> Prompt:
+    return Prompt(f"Draft of input text: {previous_raw_changes_list}", priority=priority)
