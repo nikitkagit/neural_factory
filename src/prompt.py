@@ -98,7 +98,7 @@ CODE_SEARCH_REPLACE_FORMAT = Prompt(
     `
     [</path/to/code/file>]
     [SEARCH]
-    <exact snippet of the old code. Write only END here if you want to insert this at the end of the file, or only BEGIN if at the beginning.>
+    <exact snippet of the old code (if it not exist, write BEGIN). Write only END here if you want to insert this at the end of the file, or only BEGIN if at the beginning. If the required file is not provided (is empty), leave it blank or enter BEGIN or END.>
     [REPLACE]
     <new code snippet>
     `
