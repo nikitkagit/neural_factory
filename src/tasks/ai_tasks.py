@@ -188,12 +188,11 @@ class SpecTestWriterTask(Task):
         return [result]
 
 
-class SpecToScriptTask(Task):
+class SpecToChangesListTask(Task):
     """
-    Generates a script according to a specification using an AI agent.
+    Sends a request to the AI API to generate a changes list from a specification.
     Accepts 'specification' (str) and 'code' (str) in inputs.
-    Returns a list of dicts: [{"filepath": str, "search": str, "replace": str}, ...].
-    The agent's response must strictly follow the CODE_SEARCH_REPLACE_ONLY format.
+    Returns a list with one dict: [{"raw_changes_list": str, "specification": str, "code": str}].
     """
 
     def __init__(
@@ -220,14 +219,37 @@ class SpecToScriptTask(Task):
         combined_prompt = CODE_SEARCH_REPLACE_ONLY + make_code_prompt(code) + make_specification_prompt(specification)
 
         payload = {"messages": [{"role": "user", "content": str(combined_prompt)}]}
-        response_text = self._ai_client.call(payload)
+        raw_changes_list = self._ai_client.call(payload)
 
-        # Parse the response: extract all blocks in CODE_SEARCH_REPLACE_ONLY format
-        triples = self._parse_search_replace_blocks(response_text)
+        return [{"raw_changes_list": raw_changes_list, "specification": specification, "code": code}]
 
-        return triples
 
-    def _parse_search_replace_blocks(self, text: str) -> List[Dict[str, str]]:
+class ParseChangesListTask(Task):
+    """
+    Parses a raw AI response into a list of search/replace blocks.
+    Accepts 'raw_response' (str) in inputs.
+    Returns a list of dicts: [{"filepath": str, "search": str, "replace": str}, ...].
+    """
+
+    def __init__(
+        self,
+        task_id: TaskId,
+        activation_policy: ActivationPolicy = OncePolicy(),
+        merge_policy: Optional[InputMergePolicy] = None,
+        failure_policy: Optional[FailurePolicy] = None,
+    ):
+        super().__init__(task_id, activation_policy, merge_policy, failure_policy)
+
+    def run(self, inputs: Dict[str, Any]) -> List[Dict[str, Any]]:
+        raw_changes_list = inputs.get("raw_changes_list")
+
+        if raw_changes_list is None or not isinstance(raw_changes_list, str):
+            raise ValueError("Input must contain 'raw_changes_list' (str).")
+
+        return self._parse_search_replace_blocks(raw_changes_list)
+
+    @staticmethod
+    def _parse_search_replace_blocks(text: str) -> List[Dict[str, str]]:
         """
         Parses a response text and extracts all blocks in the format:
         [</path/to/code/file>]

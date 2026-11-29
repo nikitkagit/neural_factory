@@ -2,7 +2,7 @@ import pytest
 import re
 from unittest.mock import MagicMock, patch, call
 
-from src.tasks.ai_tasks import CallAITask, SpecWriterTask, SpecTestWriterTask, SpecToScriptTask
+from src.tasks.ai_tasks import CallAITask, SpecWriterTask, SpecTestWriterTask, SpecToChangesListTask, ParseChangesListTask
 from src.fab.policy import OncePolicy
 from src.prompt import Prompt, CODE_SEARCH_REPLACE_ONLY
 from src.utils import AiClient
@@ -225,22 +225,16 @@ class TestSpecWriterTask:
 
 
 # ---------------------------------------------------------------------------
-# TestSpecToScriptTask
+# TestSpecToChangesListTask
 # ---------------------------------------------------------------------------
 
-class TestSpecToScriptTask:
-    """Tests for SpecToScriptTask."""
+class TestSpecToChangesListTask:
+    """Tests for SpecToChangesListTask."""
 
-    def test_run_with_valid_inputs(self, mock_ai_client):
-        """Checks that run calls ai_client once and returns correct structure."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
-        mock_ai_client.call.return_value = (
-            "[/path/to/file.py]\n"
-            "[SEARCH]\n"
-            "old code\n"
-            "[REPLACE]\n"
-            "new code\n"
-        )
+    def test_run_success(self, mock_ai_client):
+        """Checks that run calls ai_client once with correct payload and returns result."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw changes list response"
         result = task.run({"specification": "some spec", "code": "some code"})
 
         mock_ai_client.call.assert_called_once()
@@ -251,26 +245,38 @@ class TestSpecToScriptTask:
         assert "some spec" in content
 
         assert len(result) == 1
-        assert result[0]["filepath"] == "/path/to/file.py"
-        assert result[0]["search"] == "old code"
-        assert result[0]["replace"] == "new code"
+        assert result[0]["raw_changes_list"] == "raw changes list response"
+        assert result[0]["specification"] == "some spec"
+        assert result[0]["code"] == "some code"
 
     def test_run_missing_specification(self, mock_ai_client):
         """Checks that missing specification raises ValueError."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
         with pytest.raises(ValueError, match="Input must contain 'specification' \\(str\\)\\."):
             task.run({"code": "some code"})
 
     def test_run_missing_code(self, mock_ai_client):
         """Checks that missing code raises ValueError."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
         with pytest.raises(ValueError, match="Input must contain 'code' \\(str\\)\\."):
             task.run({"specification": "some spec"})
 
+    def test_run_non_string_specification(self, mock_ai_client):
+        """Checks that non-string specification raises ValueError."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        with pytest.raises(ValueError, match="Input must contain 'specification' \\(str\\)\\."):
+            task.run({"specification": 123, "code": "some code"})
+
+    def test_run_non_string_code(self, mock_ai_client):
+        """Checks that non-string code raises ValueError."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        with pytest.raises(ValueError, match="Input must contain 'code' \\(str\\)\\."):
+            task.run({"specification": "some spec", "code": 456})
+
     def test_run_empty_specification(self, mock_ai_client):
-        """Checks that empty specification is passed in prompt and result contains output."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
-        mock_ai_client.call.return_value = ""
+        """Checks that empty specification is passed in prompt and result contains raw_changes_list."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw response"
         result = task.run({"specification": "", "code": "some code"})
 
         mock_ai_client.call.assert_called_once()
@@ -278,12 +284,13 @@ class TestSpecToScriptTask:
         content = payload["messages"][0]["content"]
         assert "some code" in content
 
-        assert result == []
+        assert len(result) == 1
+        assert result[0]["raw_changes_list"] == "raw response"
 
     def test_run_empty_code(self, mock_ai_client):
-        """Checks that empty code is passed in prompt and result contains output."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
-        mock_ai_client.call.return_value = ""
+        """Checks that empty code is passed in prompt and result contains raw_response."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw response"
         result = task.run({"specification": "some spec", "code": ""})
 
         mock_ai_client.call.assert_called_once()
@@ -291,45 +298,53 @@ class TestSpecToScriptTask:
         content = payload["messages"][0]["content"]
         assert "some spec" in content
 
-        assert result == []
+        assert len(result) == 1
+        assert result[0]["raw_changes_list"] == "raw response"
 
-    def test_parse_response_with_valid_blocks(self, mock_ai_client):
-        """Checks that multiple valid blocks are parsed correctly."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
-        mock_ai_client.call.return_value = (
-            "[/path/to/a.py]\n"
+    def test_run_result_structure(self, mock_ai_client):
+        """Checks that result contains exactly one element with keys raw_changes_list, specification, code."""
+        task = SpecToChangesListTask(task_id="test", ai_client=mock_ai_client)
+        mock_ai_client.call.return_value = "raw response"
+        result = task.run({"specification": "spec", "code": "code"})
+
+        assert len(result) == 1
+        assert set(result[0].keys()) == {"raw_changes_list", "specification", "code"}
+
+
+# ---------------------------------------------------------------------------
+# TestParseChangesListTask
+# ---------------------------------------------------------------------------
+
+class TestParseChangesListTask:
+    """Tests for ParseChangesListTask."""
+
+    def test_run_with_valid_blocks(self):
+        """Checks that run with valid raw_changes_list returns list of dicts with filepath, search, replace."""
+        task = ParseChangesListTask(task_id="test")
+        raw = (
+            "[/path/to/file.py]\n"
             "[SEARCH]\n"
-            "old a\n"
+            "old code\n"
             "[REPLACE]\n"
-            "new a\n"
-            "[/path/to/b.py]\n"
-            "[SEARCH]\n"
-            "old b\n"
-            "[REPLACE]\n"
-            "new b\n"
+            "new code\n"
         )
-        result = task.run({"specification": "spec", "code": "code"})
+        result = task.run({"raw_changes_list": raw})
 
-        assert len(result) == 2
-        assert result[0]["filepath"] == "/path/to/a.py"
-        assert result[0]["search"] == "old a"
-        assert result[0]["replace"] == "new a"
-        assert result[1]["filepath"] == "/path/to/b.py"
-        assert result[1]["search"] == "old b"
-        assert result[1]["replace"] == "new b"
+        assert len(result) == 1
+        assert result[0]["filepath"] == "/path/to/file.py"
+        assert result[0]["search"] == "old code"
+        assert result[0]["replace"] == "new code"
 
-    def test_parse_response_with_no_blocks(self, mock_ai_client):
-        """Checks that response without blocks returns empty output."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
-        mock_ai_client.call.return_value = "OK"
-        result = task.run({"specification": "spec", "code": "code"})
-
+    def test_run_with_no_blocks(self):
+        """Checks that run with response without blocks returns empty list."""
+        task = ParseChangesListTask(task_id="test")
+        result = task.run({"raw_changes_list": "OK"})
         assert result == []
 
-    def test_parse_response_with_malformed_blocks(self, mock_ai_client):
-        """Checks that malformed blocks are skipped and only valid ones are returned."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
-        mock_ai_client.call.return_value = (
+    def test_run_with_malformed_blocks(self):
+        """Checks that run skips malformed blocks and returns only valid ones."""
+        task = ParseChangesListTask(task_id="test")
+        raw = (
             "[/path/to/valid.py]\n"
             "[SEARCH]\n"
             "valid search\n"
@@ -344,21 +359,90 @@ class TestSpecToScriptTask:
             "[REPLACE]\n"
             "valid2 replace\n"
         )
-        result = task.run({"specification": "spec", "code": "code"})
+        result = task.run({"raw_changes_list": raw})
 
         assert len(result) == 2
         assert result[0]["filepath"] == "/path/to/valid.py"
         assert result[1]["filepath"] == "/path/to/valid2.py"
 
-    def test_run_with_non_string_inputs(self, mock_ai_client):
-        """Checks that non-string specification or code raises ValueError."""
-        task = SpecToScriptTask(task_id="test", ai_client=mock_ai_client)
+    def test_run_missing_raw_response(self):
+        """Checks that missing raw_changes_list raises ValueError."""
+        task = ParseChangesListTask(task_id="test")
+        with pytest.raises(ValueError, match="Input must contain 'raw_changes_list' \\(str\\)\\."):
+            task.run({})
 
-        with pytest.raises(ValueError, match="Input must contain 'specification' \\(str\\)\\."):
-            task.run({"specification": 123, "code": "some code"})
+    def test_run_non_string_raw_response(self):
+        """Checks that non-string raw_changes_list raises ValueError."""
+        task = ParseChangesListTask(task_id="test")
+        with pytest.raises(ValueError, match="Input must contain 'raw_changes_list' \\(str\\)\\."):
+            task.run({"raw_changes_list": 123})
 
-        with pytest.raises(ValueError, match="Input must contain 'code' \\(str\\)\\."):
-            task.run({"specification": "some spec", "code": 456})
+    def test_run_empty_raw_response(self):
+        """Checks that empty string raw_changes_list returns empty list."""
+        task = ParseChangesListTask(task_id="test")
+        result = task.run({"raw_changes_list": ""})
+        assert result == []
+
+    def test_parse_search_replace_blocks_static(self):
+        """Checks that _parse_search_replace_blocks is a static method and parses one block correctly."""
+        text = (
+            "[/path/to/file.py]\n"
+            "[SEARCH]\n"
+            "old code\n"
+            "[REPLACE]\n"
+            "new code\n"
+        )
+        result = ParseChangesListTask._parse_search_replace_blocks(text)
+        assert len(result) == 1
+        assert result[0]["filepath"] == "/path/to/file.py"
+        assert result[0]["search"] == "old code"
+        assert result[0]["replace"] == "new code"
+
+    def test_parse_search_replace_blocks_multiple(self):
+        """Checks that _parse_search_replace_blocks parses multiple blocks correctly."""
+        text = (
+            "[/path/to/a.py]\n"
+            "[SEARCH]\n"
+            "old a\n"
+            "[REPLACE]\n"
+            "new a\n"
+            "[/path/to/b.py]\n"
+            "[SEARCH]\n"
+            "old b\n"
+            "[REPLACE]\n"
+            "new b\n"
+        )
+        result = ParseChangesListTask._parse_search_replace_blocks(text)
+        assert len(result) == 2
+        assert result[0]["filepath"] == "/path/to/a.py"
+        assert result[1]["filepath"] == "/path/to/b.py"
+
+    def test_parse_search_replace_blocks_no_blocks(self):
+        """Checks that _parse_search_replace_blocks returns empty list for text without blocks."""
+        result = ParseChangesListTask._parse_search_replace_blocks("Just some random text")
+        assert result == []
+
+    def test_parse_search_replace_blocks_malformed(self):
+        """Checks that _parse_search_replace_blocks skips blocks without [REPLACE] and returns only complete ones."""
+        text = (
+            "[/path/to/valid.py]\n"
+            "[SEARCH]\n"
+            "valid search\n"
+            "[REPLACE]\n"
+            "valid replace\n"
+            "[/path/to/malformed.py]\n"
+            "[SEARCH]\n"
+            "missing replace\n"
+            "[/path/to/valid2.py]\n"
+            "[SEARCH]\n"
+            "valid2 search\n"
+            "[REPLACE]\n"
+            "valid2 replace\n"
+        )
+        result = ParseChangesListTask._parse_search_replace_blocks(text)
+        assert len(result) == 2
+        assert result[0]["filepath"] == "/path/to/valid.py"
+        assert result[1]["filepath"] == "/path/to/valid2.py"
 
 
 # ---------------------------------------------------------------------------
